@@ -10,30 +10,32 @@ public class Tamagotchi implements Runnable {
     private String nombre;
     private int velocidadComer;
 
-    // 'volatile' asegura que los cambios sean visibles entre hilos.
     private volatile int suciedad;
     private volatile boolean estaVivo;
-    private volatile int estadoActual; // 0=Ocioso, 1=Comiendo...
+    private volatile int estadoActual;
 
     private long tiempoInicio;
     private long ultimoTiempoSuciedad;
 
     private Thread miHilo;
-    // Objeto usado como "candado" para la sincronización.
     private final Object bloqueo = new Object();
 
-    // Tiempos (constantes)
-    private final long TIEMPO_VIDA_MS = 300000; // 5 minutos
-    private final int TIEMPO_ENSUCIARSE_MS = 20000; // 20 segundos
-    private final int TIEMPO_BANIO_MS = 5000; // 5 segundos
+    // El listener para comunicarse con el exterior
+    private TamagotchiListener listener;
 
-    // Constructor (El listener se añadirá en el próximo commit)
-    public Tamagotchi(String nombre, int velocidadComer) {
+    // Tiempos (constantes)
+    private final long TIEMPO_VIDA_MS = 300000;
+    private final int TIEMPO_ENSUCIARSE_MS = 20000;
+    private final int TIEMPO_BANIO_MS = 5000;
+
+    // Constructor actualizado para recibir el listener
+    public Tamagotchi(String nombre, int velocidadComer, TamagotchiListener listener) {
         this.nombre = nombre;
         this.velocidadComer = velocidadComer;
+        this.listener = listener;
         this.estaVivo = true;
         this.suciedad = 0;
-        this.estadoActual = 0; // Ocioso
+        this.estadoActual = 0;
         this.tiempoInicio = System.currentTimeMillis();
         this.ultimoTiempoSuciedad = System.currentTimeMillis();
     }
@@ -53,11 +55,9 @@ public class Tamagotchi implements Runnable {
     public void run() {
         try {
             while (this.estaVivo) {
-                // Pausa para no consumir 100% de CPU.
                 Thread.sleep(1000);
             }
         } catch (InterruptedException e) {
-            // Si el hilo es interrumpido (ej. al matar), morirá.
             this.estaVivo = false;
         }
     }
