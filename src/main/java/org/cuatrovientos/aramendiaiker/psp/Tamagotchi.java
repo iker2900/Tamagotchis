@@ -20,7 +20,6 @@ public class Tamagotchi implements Runnable {
     private Thread miHilo;
     private final Object bloqueo = new Object();
 
-    // El listener para comunicarse con el exterior
     private TamagotchiListener listener;
 
     // Tiempos (constantes)
@@ -28,7 +27,6 @@ public class Tamagotchi implements Runnable {
     private final int TIEMPO_ENSUCIARSE_MS = 20000;
     private final int TIEMPO_BANIO_MS = 5000;
 
-    // Constructor actualizado para recibir el listener
     public Tamagotchi(String nombre, int velocidadComer, TamagotchiListener listener) {
         this.nombre = nombre;
         this.velocidadComer = velocidadComer;
@@ -40,29 +38,98 @@ public class Tamagotchi implements Runnable {
         this.ultimoTiempoSuciedad = System.currentTimeMillis();
     }
 
-    /**
-     * Crea e inicia el hilo de vida de este Tamagotchi.
-     */
     public void lanzarAlMundo() {
         this.miHilo = new Thread(this, this.nombre);
         this.miHilo.start();
     }
 
     /**
-     * Bucle de vida principal del Tamagotchi. Se ejecuta en un hilo separado.
+     * Bucle de vida principal del Tamagotchi.
      */
     @Override
     public void run() {
         try {
             while (this.estaVivo) {
-                Thread.sleep(1000);
+                Thread.sleep(1000); // Revisa el estado cada segundo
+                actualizarEstadoVida();
             }
         } catch (InterruptedException e) {
             this.estaVivo = false;
         }
     }
 
-    // --- Getters (para la vista) ---
+    /**
+     * Comprueba y actualiza el estado pasivo (suciedad y edad).
+     * Este método se llama desde el hilo 'run()'.
+     */
+    private void actualizarEstadoVida() {
+
+
+        synchronized (bloqueo) {
+            if (!this.estaVivo) return;
+
+            long ahora = System.currentTimeMillis();
+
+            // 1. Lógica de Tiempo de Vida (5 minutos)
+            if (ahora - tiempoInicio > TIEMPO_VIDA_MS) {
+                morir("de viejo");
+                return;
+            }
+
+            // 2. Lógica de Suciedad (Solo si está Ocioso)
+            if (this.estadoActual == 0) {
+                if (ahora - ultimoTiempoSuciedad > TIEMPO_ENSUCIARSE_MS) {
+                    this.suciedad++;
+                    this.ultimoTiempoSuciedad = ahora;
+                    listener.onEstadoActualizado(this); // Notifica al listener
+
+                    if (this.suciedad == 5) {
+                        listener.onTamagotchiDijo(this, "¡Empiezo a estar muy sucio!");
+                    } else if (this.suciedad >= 10) {
+                        morir("de suciedad");
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Método privado para gestionar la muerte.
+     */
+    private void morir(String causa) {
+        if (!this.estaVivo) return; // Evita muertes múltiples
+
+        this.estaVivo = false;
+        this.estadoActual = 99; // Estado "Muerto"
+        listener.onTamagotchiMurio(this, causa); // Notifica al listener
+
+        if (this.miHilo != null) {
+            this.miHilo.interrupt(); // Interrumpe el Thread.sleep() en run()
+        }
+    }
+
+    // --- Getters ---
     public String getNombre() { return nombre; }
     public boolean isVivo() { return estaVivo; }
+
+    /**
+     * Devuelve una cadena formateada con el estado completo.
+     */
+    public String getEstadoCompleto() {
+        return " -> " + nombre + " | Vivo: " + estaVivo + " | Estado: " + getEstadoSimple() + " | Suciedad: " + suciedad + "/10";
+    }
+
+    /**
+     * Devuelve el nombre simple del estado actual.
+     */
+    public String getEstadoSimple() {
+        switch (estadoActual) {
+            case 0: return "Ocioso";
+            case 1: return "Comiendo";
+            case 2: return "Bañandose";
+            case 3: return "Jugando";
+            case 99: return "Muerto";
+            default: return "Desconocido";
+        }
+    }
 }
