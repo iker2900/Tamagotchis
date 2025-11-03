@@ -6,7 +6,7 @@ package org.cuatrovientos.aramendiaiker.psp;
  */
 public class Tamagotchi implements Runnable {
 
-    // --- Atributos de Estado ---
+
     private String nombre;
     private int velocidadComer;
 
@@ -21,6 +21,8 @@ public class Tamagotchi implements Runnable {
     private final Object bloqueo = new Object();
 
     private TamagotchiListener listener;
+
+    private int numJuego1, numJuego2, resultadoJuego;
 
     // Tiempos (constantes)
     private final long TIEMPO_VIDA_MS = 300000;
@@ -104,7 +106,7 @@ public class Tamagotchi implements Runnable {
         }
     }
 
-    // --- Getters (para la vista) ---
+    // --- Getters ---
     public String getNombre() { return nombre; }
     public boolean isVivo() { return estaVivo; }
 
@@ -123,12 +125,10 @@ public class Tamagotchi implements Runnable {
         }
     }
 
-
     /**
      * Acción de alimentar. Tarda un tiempo variable.
      */
     public void alimentar() throws TamagotchiOcupadoException, TamagotchiMuertoException {
-        // Sincronizamos el bloque para cambiar el estado
         synchronized (bloqueo) {
             verificarSiPuedeActuar();
             this.estadoActual = 1; // Comiendo
@@ -137,13 +137,11 @@ public class Tamagotchi implements Runnable {
         listener.onTamagotchiDijo(this, "Comienza a comer (tardará " + this.velocidadComer + "ms)");
 
         try {
-            // para no bloquear el hilo de vida (run)
             Thread.sleep(this.velocidadComer);
         } catch (InterruptedException e) {
             morir("interrumpido mientras comía");
         }
 
-        // Volvemos a sincronizar para volver al estado Ocioso
         synchronized (bloqueo) {
             if(this.estaVivo) {
                 this.estadoActual = 0; // Ocioso
@@ -180,7 +178,70 @@ public class Tamagotchi implements Runnable {
     }
 
     /**
-     * Helper interno para comprobar si puede actuar
+     * Inicia el juego. El Tamagotchi solo genera la pregunta.
+     * devuelve el string de la pregunta para el cuidador.
+     */
+    public String iniciarJuego() throws TamagotchiOcupadoException, TamagotchiMuertoException {
+        synchronized (bloqueo) {
+            verificarSiPuedeActuar();
+            this.estadoActual = 3; // Jugando
+            generarNuevaPregunta();
+            listener.onTamagotchiDijo(this, "¡Quiero jugar!");
+            return getPreguntaJuego();
+        }
+    }
+
+    /**
+     * Comprueba la respuesta del jugador.
+     * devuelve true si es correcta, false si no.
+     */
+    public boolean intentarRespuestaJuego(int respuesta) {
+        synchronized (bloqueo) {
+            if (this.estadoActual != 3) return false; // Ya no está jugando
+
+            if (respuesta == this.resultadoJuego) {
+                listener.onTamagotchiDijo(this, "¡Correcto! Qué divertido.");
+                this.estadoActual = 0; // Ocioso
+                return true;
+            } else {
+                listener.onTamagotchiDijo(this, "¡Incorrecto! Sigo jugando...");
+                generarNuevaPregunta(); // Genera nueva pregunta para el siguiente intento
+                return false;
+            }
+        }
+    }
+
+    /**
+     * Fuerza al Tamagotchi a volver a estado Ocioso (ej. si el usuario falla el input)
+     */
+    public void cancelarAccion() {
+        synchronized (bloqueo) {
+            if (this.estadoActual == 3) { // Si estaba jugando
+                listener.onTamagotchiDijo(this, "¡Oh! Bueno, jugamos luego.");
+                this.estadoActual = 0; // Ocioso
+            }
+        }
+    }
+
+    /**
+     * Mata al Tamagotchi, solo si está ocioso.
+     */
+    public void matar() throws TamagotchiMuertoException {
+        synchronized (bloqueo) {
+            if (!this.estaVivo) {
+                throw new TamagotchiMuertoException(nombre + " ya estaba muerto.");
+            }
+            if (this.estadoActual == 0) { // Ocioso
+                morir("asesinado por el cuidador");
+            } else {
+                listener.onTamagotchiDijo(this, "No se puede matar, está ocupado (" + getEstadoSimple() + ").");
+            }
+        }
+    }
+
+
+    /**
+     * Helper interno para chequear si puede actuar.
      */
     private void verificarSiPuedeActuar() throws TamagotchiOcupadoException, TamagotchiMuertoException {
         if (!this.estaVivo) {
@@ -191,4 +252,19 @@ public class Tamagotchi implements Runnable {
         }
     }
 
+    /**
+     * Genera una nueva suma (0-4) + (0-4).
+     */
+    private void generarNuevaPregunta() {
+        this.numJuego1 = (int) (Math.random() * 5);
+        this.numJuego2 = (int) (Math.random() * 5);
+        this.resultadoJuego = numJuego1 + numJuego2;
+    }
+
+    /**
+     * Devuelve la pregunta actual.
+     */
+    public String getPreguntaJuego() {
+        return "¿Cuánto es " + numJuego1 + " + " + numJuego2 + "? ";
+    }
 }
