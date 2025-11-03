@@ -50,7 +50,7 @@ public class Tamagotchi implements Runnable {
     public void run() {
         try {
             while (this.estaVivo) {
-                Thread.sleep(1000); // Revisa el estado cada segundo
+                Thread.sleep(1000);
                 actualizarEstadoVida();
             }
         } catch (InterruptedException e) {
@@ -60,28 +60,23 @@ public class Tamagotchi implements Runnable {
 
     /**
      * Comprueba y actualiza el estado pasivo (suciedad y edad).
-     * Este método se llama desde el hilo 'run()'.
      */
     private void actualizarEstadoVida() {
-
-
         synchronized (bloqueo) {
             if (!this.estaVivo) return;
 
             long ahora = System.currentTimeMillis();
 
-            // 1. Lógica de Tiempo de Vida (5 minutos)
             if (ahora - tiempoInicio > TIEMPO_VIDA_MS) {
                 morir("de viejo");
                 return;
             }
 
-            // 2. Lógica de Suciedad (Solo si está Ocioso)
             if (this.estadoActual == 0) {
                 if (ahora - ultimoTiempoSuciedad > TIEMPO_ENSUCIARSE_MS) {
                     this.suciedad++;
                     this.ultimoTiempoSuciedad = ahora;
-                    listener.onEstadoActualizado(this); // Notifica al listener
+                    listener.onEstadoActualizado(this);
 
                     if (this.suciedad == 5) {
                         listener.onTamagotchiDijo(this, "¡Empiezo a estar muy sucio!");
@@ -95,33 +90,28 @@ public class Tamagotchi implements Runnable {
 
     /**
      * Método privado para gestionar la muerte.
+     * Debe ser llamado desde un bloque 'synchronized'.
      */
     private void morir(String causa) {
-        if (!this.estaVivo) return; // Evita muertes múltiples
+        if (!this.estaVivo) return;
 
         this.estaVivo = false;
-        this.estadoActual = 99; // Estado "Muerto"
-        listener.onTamagotchiMurio(this, causa); // Notifica al listener
+        this.estadoActual = 99;
+        listener.onTamagotchiMurio(this, causa);
 
         if (this.miHilo != null) {
-            this.miHilo.interrupt(); // Interrumpe el Thread.sleep() en run()
+            this.miHilo.interrupt();
         }
     }
 
-    // --- Getters ---
+    // --- Getters (para la vista) ---
     public String getNombre() { return nombre; }
     public boolean isVivo() { return estaVivo; }
 
-    /**
-     * Devuelve una cadena formateada con el estado completo.
-     */
     public String getEstadoCompleto() {
         return " -> " + nombre + " | Vivo: " + estaVivo + " | Estado: " + getEstadoSimple() + " | Suciedad: " + suciedad + "/10";
     }
 
-    /**
-     * Devuelve el nombre simple del estado actual.
-     */
     public String getEstadoSimple() {
         switch (estadoActual) {
             case 0: return "Ocioso";
@@ -132,4 +122,73 @@ public class Tamagotchi implements Runnable {
             default: return "Desconocido";
         }
     }
+
+
+    /**
+     * Acción de alimentar. Tarda un tiempo variable.
+     */
+    public void alimentar() throws TamagotchiOcupadoException, TamagotchiMuertoException {
+        // Sincronizamos el bloque para cambiar el estado
+        synchronized (bloqueo) {
+            verificarSiPuedeActuar();
+            this.estadoActual = 1; // Comiendo
+        }
+
+        listener.onTamagotchiDijo(this, "Comienza a comer (tardará " + this.velocidadComer + "ms)");
+
+        try {
+            // para no bloquear el hilo de vida (run)
+            Thread.sleep(this.velocidadComer);
+        } catch (InterruptedException e) {
+            morir("interrumpido mientras comía");
+        }
+
+        // Volvemos a sincronizar para volver al estado Ocioso
+        synchronized (bloqueo) {
+            if(this.estaVivo) {
+                this.estadoActual = 0; // Ocioso
+                listener.onTamagotchiDijo(this, "Finaliza de comer.");
+            }
+        }
+    }
+
+    /**
+     * Acción de limpiar. Tarda 5 segundos.
+     */
+    public void limpiar() throws TamagotchiOcupadoException, TamagotchiMuertoException {
+        synchronized (bloqueo) {
+            verificarSiPuedeActuar();
+            this.estadoActual = 2; // Bañandose
+        }
+
+        listener.onTamagotchiDijo(this, "Comienza a bañarse (tardará " + TIEMPO_BANIO_MS + "ms)");
+
+        try {
+            Thread.sleep(TIEMPO_BANIO_MS);
+        } catch (InterruptedException e) {
+            morir("interrumpido mientras se bañaba");
+        }
+
+        synchronized (bloqueo) {
+            if(this.estaVivo) {
+                this.suciedad = 0;
+                this.estadoActual = 0; // Ocioso
+                listener.onTamagotchiDijo(this, "Finaliza de bañarse. ¡Está limpio! (Suciedad: 0)");
+                listener.onEstadoActualizado(this);
+            }
+        }
+    }
+
+    /**
+     * Helper interno para comprobar si puede actuar
+     */
+    private void verificarSiPuedeActuar() throws TamagotchiOcupadoException, TamagotchiMuertoException {
+        if (!this.estaVivo) {
+            throw new TamagotchiMuertoException(this.nombre + " no puede actuar, está muerto.");
+        }
+        if (this.estadoActual != 0) { // No está Ocioso
+            throw new TamagotchiOcupadoException(this.nombre + " no puede actuar, está ocupado (" + getEstadoSimple() + ").");
+        }
+    }
+
 }
